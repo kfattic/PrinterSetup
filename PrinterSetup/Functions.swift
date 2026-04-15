@@ -9,7 +9,9 @@
 //  Changes: Replaced deprecated task.launch() with task.run() in shell(),
 //           fixed AirPrint script to use correct protocol (ipp vs ipps),
 //           updated Munki pkginfo minimum_os_version from 10.7.0 to 12.0.0,
-//           added error handling to shell(), general code cleanup.
+//           fixed incomplete runBackgroundPPDindex(), replaced deprecated
+//           Locale.collatorIdentifier with Locale.language.languageCode,
+//           general code cleanup.
 //
 
 import Cocoa
@@ -74,7 +76,7 @@ extension String {
 }
 
 
-// MARK: - UI helpers
+// MARK: - UI Helpers
 
 func clearEveryPrinterFields() {
     appDelegate().printerslistPopup.removeAllItems()
@@ -146,7 +148,7 @@ func createprinterLocationTextField() {
 }
 
 
-// MARK: - Output generation
+// MARK: - Output Generation
 
 func generateFinalOutputTextField() {
     let commandAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: selectedCommandColor]
@@ -156,7 +158,6 @@ func generateFinalOutputTextField() {
         return
     } else {
 
-        // Variables for final output
         var finalPPDName = ""
         if appDelegate().printerPPDPopup.titleOfSelectedItem != nil {
             finalPPDName = appDelegate().printerPPDPopup.titleOfSelectedItem!
@@ -233,7 +234,7 @@ func generateFinalOutputTextField() {
 
             RETRIES=0
             RETRY_MAX=60 # 60 seconds
-              
+
             while [ -z "$PRINTER_ONLINE_AND_IPP" ]; do
                 PRINTER_ONLINE_AND_IPP=$(ipptool -P "$PRINTER_PLIST" "$PRINTER_PROTOCOL"://"$PRINTER_IP"/ipp/print get-printer-attributes.test | grep "PASS")
                 RETRIES=$(( RETRIES + 1 ))
@@ -245,7 +246,7 @@ func generateFinalOutputTextField() {
                     sleep 1
                 fi
             done
-              
+
             echo "Successfully connected to: $PRINTERNAME with ip: $PRINTER_IP and printer is supporting IPP"
             }
 
@@ -301,11 +302,9 @@ func generateFinalOutputTextField() {
             if [ -f "$ICNS" ]; then
                 CURRENT_ICON_PATH=$(grep "^*APPrinterIconPath" "$PRINTER_TEMP_PPD")
                 if [ -n "$CURRENT_ICON_PATH" ]; then
-                    # Replace the line if it exists
                     sed -i '' "s|$CURRENT_ICON_PATH|*APPrinterIconPath: \\"/Library/Printers/Icons/$PRINTERNAME.icns\\"|" "$PRINTER_TEMP_PPD"
                     echo "Line replaced in $PRINTER_TEMP_PPD"
                 else
-                    # Append the new line if it doesn't exist
                     echo "*APPrinterIconPath: \\"/Library/Printers/Icons/$PRINTERNAME.icns\\"" >> "$PRINTER_TEMP_PPD"
                     echo "Line added to $PRINTER_TEMP_PPD"
                 fi
@@ -314,7 +313,6 @@ func generateFinalOutputTextField() {
 
 
             ROOT_CHECK_TO_GET_ICON () {
-            # Check that the script is running as root
             if [ "$(id -u)" != 0 ]; then
                 echo "Functions to get printer icon must run as root."
                 echo "Please run with sudo, skipping for now..."
@@ -324,7 +322,6 @@ func generateFinalOutputTextField() {
             }
 
 
-            # Add the printer
             ADD_PRINTER () {
             lpadmin -p "$PRINTER_CUPSNAME" \\
             -E \\
@@ -355,38 +352,31 @@ func generateFinalOutputTextField() {
         }
 
         if airPrintDriverIsUsed == true && finalProtocolName == "ipps" || finalProtocolName == "ipp" {
-            // Output for AirPrint
             appDelegate().finalOutputTextField.string = ""
             appDelegate().finalOutputTextField.textStorage?.append(NSAttributedString(string: finalOutputString, attributes: commandAttributes))
         } else {
-            // Get printer options
             generatePrinterOptions()
 
-            // Output location if it contains something
             if appDelegate().printerLocationTextField.stringValue != "" {
                 finalOutputString += "-L \"LOCATION\" \\\n"
             }
 
-            // Make finalIpAddress output shell compatible by escaping parentheses
             finalIpAddress = finalIpAddress.replacingOccurrences(of: "(", with: "\\(")
             finalIpAddress = finalIpAddress.replacingOccurrences(of: ")", with: "\\)")
 
             finalOutputString += "-v \(finalProtocolName)://\(finalIpAddress) \\\n"
 
-            // Output options
             if !printerOptionsArray.isEmpty {
                 for options in printerOptionsArray {
                     finalOutputString += "-o \(options) \\\n"
                 }
             }
 
-            // Output not shared
             finalOutputString += "-o printer-is-shared=False 2>/dev/null\n"
 
             appDelegate().finalOutputTextField.string = ""
             appDelegate().finalOutputTextField.textStorage?.append(NSAttributedString(string: finalOutputString, attributes: commandAttributes))
 
-            // Find variables and colour them
             func colorVariables(range: String, variable: String) {
                 let wholeOutput = (appDelegate().finalOutputTextField.textStorage as NSAttributedString?)!.string
                 let range = (wholeOutput as NSString).range(of: "\(range)")
@@ -413,7 +403,7 @@ func generateFinalOutputTextField() {
 }
 
 
-// MARK: - DNS-SD lookup
+// MARK: - DNS-SD Lookup
 
 func lookupDNSSDtoIP() {
     if selectedPrinter.contains("[Choose a printer]") {
@@ -489,7 +479,7 @@ func lookupDNSSDtoIP() {
 }
 
 
-// MARK: - Export functions
+// MARK: - Export Functions
 
 func exportAsPkg() {
     if selectedPrinter.contains("[Choose a printer]") {
@@ -547,7 +537,6 @@ func exportAsPkg() {
             _ = shell("/usr/bin/xattr -c '\(fileURL.path)'")
             _ = shell("/bin/chmod a+x '\(fileURL.path)'")
 
-            // Output signed pkg
             if statusCertificateCheckbox == 1 {
                 selectedCertificate = appDelegate().certificatePopUp.stringValue
 
@@ -558,7 +547,6 @@ func exportAsPkg() {
                 }
                 outputPKG = pkgSigned
             } else {
-                // Output unsigned pkg
                 if versionNumberRead != "" {
                     pkgUnSigned = shell("/usr/bin/pkgbuild --identifier '\(pkgIdentifierRead)' --version '\(versionNumberRead)' --root '\(nopayloadFolder)' --scripts '\(scriptsFolder)' '\(path)'")
                 } else {
@@ -619,12 +607,10 @@ func exportAsMunkiPkgInfo() {
     appDelegate().spinner.isHidden = false
     appDelegate().spinner.startAnimation(appDelegate())
 
-    // Check if output CUPS name matches selectedPrinter (may have been manually changed)
     if manualCupsName != selectedPrinter {
         selectedPrinter = manualCupsName
     }
 
-    // Escape ampersand from the output
     let xmlCompatibleString = finalOutputString.xmlEscaped
 
     let pkgInfo = ("""
@@ -774,7 +760,7 @@ func addOutputAsPrinter() {
 }
 
 
-// MARK: - Utility functions
+// MARK: - Utility Functions
 
 func getCupsNameFromFinalOutput(_ inputString: String) -> String {
     var outputString = ""
@@ -849,17 +835,14 @@ func getPrinterNameFromPPDs() {
     appDelegate().printerPPDPopup.removeAllItems()
 
     if selectedShortNickName == "Generic PostScript Printer" {
-        appDelegate().printerPPDPopup.removeAllItems()
         appDelegate().printerPPDPopup.addItems(withTitles: ["/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/Resources/Generic.ppd"])
         appDelegate().printerPPDPopup.selectItem(at: 0)
         return
     } else if selectedShortNickName == "Generic PCL Laser Printer" {
-        appDelegate().printerPPDPopup.removeAllItems()
         appDelegate().printerPPDPopup.addItems(withTitles: ["sample.drv/generpcl.ppd"])
         appDelegate().printerPPDPopup.selectItem(at: 0)
         return
     } else if airPrintDriverIsUsed == true {
-        appDelegate().printerPPDPopup.removeAllItems()
         appDelegate().printerPPDPopup.addItems(withTitles: ["/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/Resources/AirPrint.ppd"])
         appDelegate().printerPPDPopup.selectItem(at: 0)
         return
@@ -892,7 +875,7 @@ func shell(_ command: String) -> String {
 }
 
 
-// MARK: - Printer data
+// MARK: - Printer Data
 
 func getShortNickName(CupsPPD: String) -> (CupsShortNickname: String, iconPath: String, ipp2ppdCreated: Bool) {
     var ipp2ppdCreated = false
@@ -939,15 +922,13 @@ func getShortNickName(CupsPPD: String) -> (CupsShortNickname: String, iconPath: 
 
 func getIconImage() {
     if selectedShortNickName == "Generic PostScript Printer" {
-        let image = NSImage(named: "defaultprintericon")
-        appDelegate().printerIconButton.image = image
+        appDelegate().printerIconButton.image = NSImage(named: "defaultprintericon")
         appDelegate().printerIconPathTextField.stringValue = ""
         return
     }
 
     if selectedShortNickName == "Generic PCL Laser Printer" {
-        let image = NSImage(named: "defaultinkjetprintericon")
-        appDelegate().printerIconButton.image = image
+        appDelegate().printerIconButton.image = NSImage(named: "defaultinkjetprintericon")
         appDelegate().printerIconPathTextField.stringValue = ""
         return
     }
@@ -958,20 +939,17 @@ func getIconImage() {
         if FileManager.default.fileExists(atPath: printerIconPath.path) {
             do {
                 let imageData: Data = try Data(contentsOf: printerIconPath)
-                let image = NSImage(data: imageData)
-                appDelegate().printerIconButton.image = image
+                appDelegate().printerIconButton.image = NSImage(data: imageData)
                 appDelegate().printerIconPathTextField.stringValue = cupsShortNicknameAndipp2Created
             } catch {
                 print("Unable to load data: \(error)")
             }
         } else {
-            let image = NSImage(named: "defaultprintericon")
-            appDelegate().printerIconButton.image = image
+            appDelegate().printerIconButton.image = NSImage(named: "defaultprintericon")
             print(cupsShortNicknameAndipp2Created)
         }
     } else {
-        let image = NSImage(named: "defaultprintericon")
-        appDelegate().printerIconButton.image = image
+        appDelegate().printerIconButton.image = NSImage(named: "defaultprintericon")
         appDelegate().printerIconPathTextField.stringValue = "No Icon path value in /etc/cups/ppd/\(selectedPrinter).ppd"
     }
 }
@@ -995,10 +973,8 @@ func savePrinterIcon() {
     dialog.nameFieldStringValue = "\(iconPathOnlyName).\(iconPathOnlyNameExtension)"
 
     if dialog.runModal() == NSApplication.ModalResponse.OK {
-        let result = dialog.url
-        if let result = result {
-            let path = result.path
-            let documentDirURL = URL(fileURLWithPath: path)
+        if let result = dialog.url {
+            let documentDirURL = URL(fileURLWithPath: result.path)
 
             if FileManager.default.fileExists(atPath: documentDirURL.path) {
                 do {
@@ -1163,9 +1139,7 @@ func getAllPPDfromtxtFile() {
 
 
 func sortPPDsArray() {
-    var language = Locale.current.language.languageCode?.identifier ?? "en"
-    language = String(language.prefix(2))
-
+    let language = String((Locale.current.language.languageCode?.identifier ?? "en").prefix(2))
     let searchLproj = language + ".lproj"
     var currentIndex = 0
     for ppdPath in sortedPPDsArray {
@@ -1197,7 +1171,7 @@ func ppdsTXTfileExist() -> Bool {
 }
 
 
-// MARK: - Background PPD indexing
+// MARK: - Background PPD Indexing
 
 func runBackgroundPPDindex() {
     DispatchQueue.global(qos: .userInteractive).async {
@@ -1214,9 +1188,114 @@ func runBackgroundPPDindex() {
         }
 
         DispatchQueue.main.async {
-            appDelegate().spinner.isHidden = true
-            appDelegate().spinner.stopAnimation(appDelegate())
+            if allPPDsArray.isEmpty {
+                let info = NSAlert()
+                info.icon = NSImage(named: "Warning")
+                info.addButton(withTitle: "OK")
+                info.alertStyle = NSAlert.Style.informational
+                info.messageText = "Couldn't find any PPDs to index"
+                info.informativeText = """
+                Make sure path exists at
+                '/Library/Printers/PPDs/Contents/Resources'
+                and contains some PPDs and try again
+                """
+                info.runModal()
+            }
+
+            if ppdsTXTfileExist() == false {
+                let info = NSAlert()
+                info.icon = NSImage(named: "Warning")
+                info.addButton(withTitle: "OK")
+                info.alertStyle = NSAlert.Style.informational
+                info.messageText = "Couldn't find PPDs index file"
+                info.informativeText = """
+                Make sure file exists at
+                '\(ppdListFile)'
+                and contains some info and try again
+                """
+                info.runModal()
+            }
+
             appDelegate().finalOutputTextField.string = ""
+            appDelegate().spinner.stopAnimation(appDelegate())
+            appDelegate().spinner.isHidden = true
         }
+    }
+}
+
+
+// MARK: - Printer Selection and Refresh
+
+func selectedPrinterFunction() {
+    if appDelegate().printerslistPopup.titleOfSelectedItem != nil {
+        selectedPrinter = appDelegate().printerslistPopup.titleOfSelectedItem ?? ""
+    } else {
+        return
+    }
+
+    if selectedPrinter.contains("[Choose a printer]") {
+        clearEveryPrinterFields()
+        appDelegate().finalOutputTextField.string = ""
+        return
+    } else {
+        createprinterPPDsPopup()
+        createcupsNameTextfield()
+        createprinterNameTextField()
+        createprinterLocationTextField()
+        createPrinterProtocolPopup()
+        createprinterIpaddressComboBox()
+        selectedShortNickName = everyprintersArray.first{ $0.CupsPrinterName == selectedPrinter }?.ShortNickName ?? ""
+        airPrintDriverIsUsed = (everyprintersArray.first{ $0.CupsPrinterName == selectedPrinter }?.Ipp2ppdCreated ?? false) as Bool
+        getPrinterNameFromPPDs()
+        getIconImage()
+        generateFinalOutputTextField()
+    }
+}
+
+
+func refreshPrinter() {
+    appDelegate().finalOutputTextField.string = ""
+    getAllPrinters()
+    clearEveryPrinterFields()
+    appDelegate().exportPopUp.selectItem(at: 0)
+}
+
+
+// MARK: - String Cleaning Helpers
+
+func cleanCupsName(_ inputString: String) -> String {
+    var outputString = ""
+    if let regex = try? NSRegularExpression(pattern: "(\t|\\ |\\#|\\/)", options: .caseInsensitive) {
+        outputString = regex.stringByReplacingMatches(in: inputString, options: [], range: NSRange(location: 0, length: inputString.count), withTemplate: "_")
+    }
+    return outputString
+}
+
+func cleanVersion(_ inputString: String) -> String {
+    var outputString = ""
+    if let regex = try? NSRegularExpression(pattern: "[^0-9.]", options: .caseInsensitive) {
+        outputString = regex.stringByReplacingMatches(in: inputString, options: [], range: NSRange(location: 0, length: inputString.count), withTemplate: "")
+    }
+    return outputString
+}
+
+func identifierCheck() {
+    if appDelegate().identifierTextField.stringValue == "" {
+        appDelegate().identifierTextField.stringValue = "com.printersetup"
+    }
+}
+
+
+// MARK: - CUPS Web Interface
+
+func cupsCheckBox() {
+    if statusCupsCheckbox == 1 {
+        _ = shell("cupsctl WebInterface=yes")
+        appDelegate().cupsURLbutton.isHidden = false
+    } else {
+        _ = shell("cupsctl WebInterface=no")
+        appDelegate().enableCupsWebbutton.state = NSControl.StateValue.off
+        statusCupsCheckbox = 0
+        appDelegate().cupsURLbutton.isHidden = true
     }
 }
