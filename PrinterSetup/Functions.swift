@@ -1139,7 +1139,7 @@ func getAllPPDfromtxtFile() {
 
 
 func sortPPDsArray() {
-    let language = String((Locale.current.language.languageCode?.identifier ?? "en").prefix(2))
+    let language = String((Locale.current.languageCode ?? "en").prefix(2))
     let searchLproj = language + ".lproj"
     var currentIndex = 0
     for ppdPath in sortedPPDsArray {
